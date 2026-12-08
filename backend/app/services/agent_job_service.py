@@ -16,6 +16,7 @@ from typing import Any
 from supabase import AsyncClient
 
 from app.config import Settings
+from app.services.telegram_client import escape_html, markdown_to_telegram_html
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +183,12 @@ async def _notify(
                 client,
                 user_id=settings.owner_user_id,
                 chat_id=str(link["chat_id"]),
-                text=f"🧠 {job.get('title') or 'Job'}\n\n{text}"[:4000],
+                # The outbox expects Telegram HTML; the job answer is raw model
+                # Markdown, so convert it here (and escape the title).
+                text=(
+                    f"🧠 <b>{escape_html(str(job.get('title') or 'Job'))}</b>\n\n"
+                    f"{markdown_to_telegram_html(text[:4000])}"
+                ),
             )
     except Exception as exc:  # noqa: BLE001 - delivery retries via the outbox
         logger.warning("Agent job notify failed: %s", exc)

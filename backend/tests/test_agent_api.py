@@ -9,7 +9,7 @@ import pytest
 from app.config import Settings, get_settings
 from app.deps import get_current_user
 from app.main import app
-from app.services.agent_job_service import claim_next_job, enqueue_job, run_jobs
+from app.services.agent_job_service import _notify, claim_next_job, enqueue_job, run_jobs
 from fastapi.testclient import TestClient
 from tests.fake_supabase import FakeClient
 
@@ -198,3 +198,34 @@ def test_apply_menu_action_is_not_reported_as_skipped(client: TestClient) -> Non
     body = response.json()
     assert body["skipped"] == []
     assert body["state"]["labels"] == {"chat": "Chat Axtra"}
+
+
+# ---------------------------------------------------------------------------
+# Telegram delivery of a finished job
+# ---------------------------------------------------------------------------
+async def test_job_notify_converts_markdown_and_escapes_title() -> None:
+    """The outbox only accepts Telegram HTML, so a job answer must be converted."""
+    fake = FakeClient()
+    fake.seed("telegram_links", [{"chat_id": "1", "enabled": True}])
+    settings = Settings(
+        supabase_url="https://fake.supabase.co",
+        supabase_service_role_key="fake",
+        app_password="pw",
+        session_secret="secret",
+        owner_user_id=OWNER,
+        telegram_bot_token="tok",
+    )
+
+    await _notify(
+        fake,
+        settings,
+        {"title": "Job <x>"},
+        "**tebal** dan `<a>`\n\n```py\nx = 1\n```",
+    )
+
+    text = fake.table("notification_outbox").rows[0]["payload"]["text"]
+    assert "<b>Job &lt;x&gt;</b>" in text
+    assert "<b>tebal</b>" in text
+    assert "<code>&lt;a&gt;</code>" in text
+    assert '<pre><code class="language-py">x = 1</code></pre>' in text
+    assert "**" not in text
