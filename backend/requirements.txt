@@ -9,6 +9,8 @@ tenacity==9.0.0
 pypdf==5.1.0
 cryptography==50.0.2
 pywebpush==2.5.0
-# Offline OCR for scanned PDFs (pip-only; no system binary such as Tesseract).
-pypdfium2==5.15.2
-rapidocr-onnxruntime==1.4.4
+# Scanned-PDF OCR is optional and must NOT ship in the serverless bundle: the
+# pypdfium2 + rapidocr-onnxruntime stack is ~486 MB installed (OpenCV + ONNX
+# Runtime) and alone exceeds Vercel's 500 MB function limit. file_text.py
+# degrades to the PDF text layer when these are absent. Install
+# requirements-ocr.txt locally for offline OCR.

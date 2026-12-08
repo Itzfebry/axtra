@@ -1,0 +1,10 @@
+# Keep local dev artifacts out of the serverless function bundle.
+# The Windows .venv alone is ~375 MB and pushed the bundle over the 500 MB
+# limit; Vercel installs its own Linux deps from requirements.txt.
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env*
+.vercel/

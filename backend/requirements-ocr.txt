@@ -1,0 +1,11 @@
+# Optional offline OCR for scanned PDFs (pip-only; no system binary such as
+# Tesseract). Local/dev only — NOT installed on Vercel: this stack is
+# ~486 MB installed (opencv-python ~287 MB + onnxruntime ~77 MB + numpy, etc.)
+# and exceeds the 500 MB serverless function limit on its own.
+#
+#   pip install -r requirements-ocr.txt
+#
+# With these absent the app still works; file_text.py just keeps the PDF text
+# layer instead of OCR-ing a scan.
+pypdfium2==5.15.2
+rapidocr-onnxruntime==1.4.4
