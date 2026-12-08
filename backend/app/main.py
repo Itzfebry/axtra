@@ -39,6 +39,7 @@ from app.routers import (
     skills,
     study,
     telegram,
+    tryout,
     usage,
     vibe,
     vibe_templates,
@@ -131,6 +132,7 @@ def create_app() -> FastAPI:
     app.include_router(images.router)
     app.include_router(journal.router)
     app.include_router(study.router)
+    app.include_router(tryout.router)
     app.include_router(telegram.router)
     app.include_router(schedules.router)
     app.include_router(push.router)

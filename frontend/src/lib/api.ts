@@ -2225,6 +2225,12 @@ export type StudyQuizAttempt = {
   at: string | null;
 };
 
+export type StudyWrongQuestion = {
+  index: number;
+  answer: number;
+  explanation: string;
+};
+
 export type StudyGradeResult = {
   total: number;
   correct: number;
@@ -2236,6 +2242,8 @@ export type StudyTopic = {
   id: string;
   title: string;
   subject: string;
+  exam: string;
+  seksi: string;
   goal: string;
   status: StudyStatus;
   progress: number;
@@ -2248,6 +2256,7 @@ export type StudyTopic = {
   quiz_count: number;
   quiz_level: StudyQuizLevel;
   quiz_history: StudyQuizAttempt[];
+  wrong_questions: StudyWrongQuestion[];
   plan: StudyPlanItem[];
   target_date: string | null;
   next_review_at: string | null;
@@ -2259,6 +2268,8 @@ export type StudyTopic = {
 export type StudyTopicInput = {
   title: string;
   subject?: string;
+  exam?: string;
+  seksi?: string;
   goal?: string;
   notes?: string;
   target_date?: string | null;
@@ -2269,6 +2280,11 @@ export async function listStudyTopics(params?: {
 }): Promise<StudyTopic[]> {
   const suffix = params?.status ? `?status=${params.status}` : "";
   const data = await apiFetch<StudyTopic[]>(`/study${suffix}`);
+  return data ?? [];
+}
+
+export async function listDueStudyTopics(): Promise<StudyTopic[]> {
+  const data = await apiFetch<StudyTopic[]>("/study/due");
   return data ?? [];
 }
 
@@ -2393,5 +2409,87 @@ export async function scheduleStudyReview(
 
 export async function linkStudyGoal(id: string): Promise<StudyTopic> {
   return apiFetch<StudyTopic>(`/study/${id}/goal`, { method: "POST" });
+}
+
+// ---------------------------------------------------------------------------
+// Tryout SKD (timed full-exam simulation)
+// ---------------------------------------------------------------------------
+export type TryoutSection = "twk" | "tiu" | "tkp";
+
+export type TryoutBank = {
+  counts: Record<string, number>;
+  required: Record<string, number>;
+};
+
+export type TryoutQuestion = {
+  section: string;
+  question: string;
+  options: string[];
+};
+
+export type TryoutSectionScore = {
+  section: string;
+  correct: number;
+  total: number;
+  score: number;
+  passing: number;
+  passed: boolean;
+};
+
+export type TryoutResult = {
+  sections: TryoutSectionScore[];
+  total_score: number;
+  total_max: number;
+  passed: boolean;
+};
+
+export type TryoutAttempt = {
+  id: string;
+  status: "active" | "submitted" | "expired";
+  started_at: string | null;
+  expires_at: string | null;
+  submitted_at: string | null;
+  seconds_left: number;
+  total_questions: number;
+  questions: TryoutQuestion[];
+  answers: number[];
+  result: TryoutResult | null;
+};
+
+export async function getTryoutBank(): Promise<TryoutBank> {
+  return apiFetch<TryoutBank>("/tryout/bank");
+}
+
+export async function generateTryoutBank(
+  section: TryoutSection,
+  count = 10,
+): Promise<{ section: string; added: number; total: number }> {
+  return apiFetch("/tryout/bank/generate", {
+    method: "POST",
+    body: JSON.stringify({ section, count }),
+  });
+}
+
+export async function listTryoutAttempts(): Promise<TryoutAttempt[]> {
+  const data = await apiFetch<TryoutAttempt[]>("/tryout");
+  return data ?? [];
+}
+
+export async function startTryout(): Promise<TryoutAttempt> {
+  return apiFetch<TryoutAttempt>("/tryout", { method: "POST" });
+}
+
+export async function getTryoutAttempt(id: string): Promise<TryoutAttempt> {
+  return apiFetch<TryoutAttempt>(`/tryout/${id}`);
+}
+
+export async function submitTryout(
+  id: string,
+  answers: number[],
+): Promise<TryoutAttempt> {
+  return apiFetch<TryoutAttempt>(`/tryout/${id}/submit`, {
+    method: "POST",
+    body: JSON.stringify({ answers }),
+  });
 }
 

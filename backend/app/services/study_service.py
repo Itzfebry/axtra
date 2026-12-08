@@ -29,6 +29,7 @@ from app.schemas import (
     StudyTopicCreate,
     StudyTopicOut,
     StudyTopicUpdate,
+    StudyWrongQuestion,
 )
 from app.services.journal_service import JournalService
 from app.services.schedule_service import ScheduleService
@@ -211,10 +212,21 @@ def _out(row: dict[str, Any]) -> StudyTopicOut:
                     history.append(StudyQuizAttempt(**item))
                 except Exception:  # noqa: BLE001
                     continue
+    wrong: list[StudyWrongQuestion] = []
+    wrong_raw = row.get("wrong_questions")
+    if isinstance(wrong_raw, list):
+        for item in wrong_raw:
+            if isinstance(item, dict):
+                try:
+                    wrong.append(StudyWrongQuestion(**item))
+                except Exception:  # noqa: BLE001
+                    continue
     return StudyTopicOut(
         id=str(row["id"]),
         title=row.get("title") or "",
         subject=row.get("subject") or "",
+        exam=row.get("exam") or "",
+        seksi=row.get("seksi") or "",
         goal=row.get("goal") or "",
         status=row.get("status") or "active",
         progress=int(row.get("progress") or 0),
@@ -227,6 +239,7 @@ def _out(row: dict[str, Any]) -> StudyTopicOut:
         quiz_count=int(row.get("quiz_count") or 5),
         quiz_level=row.get("quiz_level") or "campuran",
         quiz_history=history,
+        wrong_questions=wrong,
         plan=plan,
         target_date=row.get("target_date"),
         next_review_at=row.get("next_review_at"),
@@ -288,6 +301,17 @@ def build_prompt(topic: StudyTopicOut, source_text: str = "", focus: str = "") -
     return "\n".join(lines)
 
 
+def _review_interval_days(score: int) -> int:
+    """SM-2 lite: map a quiz score to the days until the next review."""
+    if score >= 90:
+        return 7
+    if score >= 75:
+        return 3
+    if score >= 50:
+        return 2
+    return 1
+
+
 class StudyService:
     def __init__(self, client: AsyncClient) -> None:
         self.client = client
@@ -298,7 +322,9 @@ class StudyService:
         row: dict[str, Any] = {
             "user_id": user_id,
             "title": payload.title,
-            "subject": payload.subject,
+            "subject": payload.subject or payload.seksi,
+            "exam": payload.exam,
+            "seksi": payload.seksi,
             "goal": payload.goal,
             "notes": payload.notes,
             "source": source,
@@ -554,7 +580,6 @@ class StudyService:
             )
         total = len(topic.quiz)
         score = round(correct / total * 100) if total else 0
-        patch: dict[str, Any] = {}
         if total:
             attempt = {
                 "score": score,
@@ -566,7 +591,21 @@ class StudyService:
             }
             history = [item.model_dump(mode="json") for item in topic.quiz_history]
             history.append(attempt)
-            patch["quiz_history"] = history[-20:]
+            wrong = [
+                StudyWrongQuestion(
+                    index=index,
+                    answer=question.answer,
+                    explanation=question.explanation,
+                )
+                for index, question in enumerate(topic.quiz)
+                if not results[index].correct
+            ]
+            patch: dict[str, Any] = {
+                "quiz_history": history[-20:],
+                "wrong_questions": [
+                    item.model_dump(mode="json") for item in wrong
+                ],
+            }
             if score > topic.progress:
                 patch["progress"] = score
             await self._patch(user_id, topic_id, patch)
@@ -577,6 +616,8 @@ class StudyService:
                     )
                 except Exception:  # noqa: BLE001 - goal sync is best-effort
                     pass
+            # Spaced review: the weaker the score, the sooner the next pass.
+            await self._set_review(user_id, topic, _review_interval_days(score))
         return StudyGradeOut(
             total=total, correct=correct, score=score, results=results
         )
@@ -712,12 +753,10 @@ class StudyService:
             raise ValueError("Model tidak menghasilkan rencana yang valid.")
         return await self._patch(user_id, topic_id, {"plan": plan})
 
-    async def schedule_review(
-        self, user_id: str, topic_id: str, payload: StudyReviewRequest
+    async def _set_review(
+        self, user_id: str, topic: StudyTopicOut, days: int
     ) -> StudyTopicOut:
-        topic = await self.get(user_id, topic_id)
-        if topic is None:
-            raise KeyError("study_not_found")
+        """Reschedule the single active review for a topic and stamp it."""
         # One active review per topic; rescheduling replaces the old one.
         await self._cancel_review_schedules(user_id, topic.id)
         due = await ScheduleService(self.client).create(
@@ -726,15 +765,39 @@ class StudyService:
                 title=f"Review belajar: {topic.title}",
                 note="Buka /belajar untuk mengulang materi dan kuis.",
                 kind="once",
-                due_in_minutes=payload.days * 24 * 60,
+                due_in_minutes=days * 24 * 60,
                 channels=["telegram", "push"],
             ),
             source="study",
             source_ref={"topic_id": topic.id},
         )
         return await self._patch(
-            user_id, topic_id, {"next_review_at": due.due_at.isoformat()}
+            user_id, topic.id, {"next_review_at": due.due_at.isoformat()}
         )
+
+    async def schedule_review(
+        self, user_id: str, topic_id: str, payload: StudyReviewRequest
+    ) -> StudyTopicOut:
+        topic = await self.get(user_id, topic_id)
+        if topic is None:
+            raise KeyError("study_not_found")
+        return await self._set_review(user_id, topic, payload.days)
+
+    async def list_due(self, user_id: str, *, limit: int = 50) -> list[StudyTopicOut]:
+        """Active topics whose spaced review is due now, soonest first."""
+        topics = await self.list_topics(user_id, status="active", limit=200)
+        now = datetime.now(timezone.utc)
+        due: list[StudyTopicOut] = []
+        for topic in topics:
+            when = topic.next_review_at
+            if when is None:
+                continue
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            if when <= now:
+                due.append(topic)
+        due.sort(key=lambda item: item.next_review_at or now)
+        return due[:limit]
 
     async def link_goal(self, user_id: str, topic_id: str) -> StudyTopicOut:
         topic = await self.get(user_id, topic_id)

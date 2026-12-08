@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 from fastapi import (
@@ -63,6 +64,14 @@ async def create_topic(
     return await StudyService(user.client).create(user.id, payload)
 
 
+@router.get("/due", response_model=list[StudyTopicOut])
+async def list_due_topics(
+    user: CurrentUser = Depends(read_rate_limit),
+) -> list[StudyTopicOut]:
+    """Active topics whose spaced review is due (for the “Hari ini” panel)."""
+    return await StudyService(user.client).list_due(user.id)
+
+
 @router.get("/{topic_id}", response_model=StudyTopicOut)
 async def get_topic(
     topic_id: uuid.UUID, user: CurrentUser = Depends(read_rate_limit)
@@ -110,7 +119,10 @@ async def import_material(
             detail=f"Ukuran file melebihi batas {limit_mb} MB.",
         )
     filename = safe_filename(file.filename)
-    text = extract_text(filename, file.content_type or "text/plain", data)
+    # Extraction may run OCR (CPU-heavy); keep the event loop free.
+    text = await asyncio.to_thread(
+        extract_text, filename, file.content_type or "text/plain", data
+    )
     if not text.strip():
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,

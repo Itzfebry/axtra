@@ -6,6 +6,7 @@ scoped to a single conversation and injected as context by the chat service.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import (
@@ -96,7 +97,8 @@ async def upload_document(
 
     filename = _safe_filename(file.filename)
     mime_type = file.content_type or "text/plain"
-    text = _extract_text(filename, mime_type, data)
+    # Extraction may run OCR (CPU-heavy); keep the event loop free.
+    text = await asyncio.to_thread(_extract_text, filename, mime_type, data)
     if not text.strip():
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,

@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   Check,
   ChevronDown,
+  Folder,
   History,
   ListChecks,
   Pencil,
@@ -23,6 +24,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Markdown, MathText } from "@/components/Markdown";
 import { Modal } from "@/components/ui/Modal";
+import { StudyAnalytics } from "@/components/StudyAnalytics";
+import { TryoutPanel } from "@/components/TryoutPanel";
 import {
   createStudyTopic,
   deleteStudyQuizHistory,
@@ -34,6 +37,7 @@ import {
   gradeStudyQuiz,
   importStudyMaterial,
   linkStudyGoal,
+  listDueStudyTopics,
   listStudyTopics,
   scheduleStudyReview,
   updateStudyTopic,
@@ -88,6 +92,8 @@ const QUIZ_LEVEL_OPTIONS: { value: StudyQuizLevel; label: string }[] = [
   { value: "sulit", label: "Sulit" },
 ];
 
+const SEKSI_OPTIONS = ["TWK", "TIU", "TKP"];
+
 function formatDate(iso: string | null): string {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString("id-ID", {
@@ -111,6 +117,7 @@ function todayIndex(topic: StudyTopic): number {
 
 export function StudyStudio() {
   const [topics, setTopics] = useState<StudyTopic[]>([]);
+  const [due, setDue] = useState<StudyTopic[]>([]);
   const [loading, setLoading] = useState(true);
   const showLoading = useDelayedFlag(loading);
   const [error, setError] = useState<string | null>(null);
@@ -118,11 +125,13 @@ export function StudyStudio() {
 
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
-  const [subject, setSubject] = useState("");
+  const [exam, setExam] = useState("CPNS");
+  const [seksi, setSeksi] = useState("");
   const [goal, setGoal] = useState("");
   const [targetDate, setTargetDate] = useState("");
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openTab, setOpenTab] = useState<"materi" | "kuis" | "rencana">("materi");
   const [focus, setFocus] = useState("");
   const [notes, setNotes] = useState("");
   const [answers, setAnswers] = useState<number[]>([]);
@@ -133,7 +142,12 @@ export function StudyStudio() {
     setLoading(true);
     setError(null);
     try {
-      setTopics(await listStudyTopics());
+      const [list, dueList] = await Promise.all([
+        listStudyTopics(),
+        listDueStudyTopics(),
+      ]);
+      setTopics(list);
+      setDue(dueList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat topik belajar.");
     } finally {
@@ -168,17 +182,21 @@ export function StudyStudio() {
     try {
       const created = await createStudyTopic({
         title: title.trim(),
-        subject: subject.trim(),
+        exam: exam.trim(),
+        seksi: seksi.trim(),
+        subject: seksi.trim(),
         goal: goal.trim(),
         target_date: targetDate || null,
       });
       setTopics((prev) => [created, ...prev]);
       setTitle("");
-      setSubject("");
+      setExam("CPNS");
+      setSeksi("");
       setGoal("");
       setTargetDate("");
       setShowForm(false);
       setSelectedId(created.id);
+      setOpenTab("materi");
       setNotice("Topik dibuat. Impor materi atau buat materi untuk mulai.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal membuat topik.");
@@ -210,8 +228,12 @@ export function StudyStudio() {
     try {
       const result = await gradeStudyQuiz(topic.id, answers);
       setGrade(result);
-      const refreshed = await listStudyTopics();
+      const [refreshed, dueList] = await Promise.all([
+        listStudyTopics(),
+        listDueStudyTopics(),
+      ]);
       setTopics(refreshed);
+      setDue(dueList);
       setNotice(`Skor kuis: ${result.score}% (${result.correct}/${result.total}).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menilai kuis.");
@@ -304,29 +326,47 @@ export function StudyStudio() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="study-subject" className="block text-[12px] text-muted">
-                  Kategori (opsional)
+                <label htmlFor="study-exam" className="block text-[12px] text-muted">
+                  Ujian (opsional)
                 </label>
                 <input
-                  id="study-subject"
-                  value={subject}
-                  onChange={(event) => setSubject(event.target.value)}
-                  placeholder="CPNS / Kursus Python"
+                  id="study-exam"
+                  value={exam}
+                  onChange={(event) => setExam(event.target.value)}
+                  placeholder="CPNS"
                   className={`mt-1 ${inputClass}`}
                 />
               </div>
               <div>
-                <label htmlFor="study-target" className="block text-[12px] text-muted">
-                  Tanggal target (opsional)
+                <label htmlFor="study-seksi" className="block text-[12px] text-muted">
+                  Seksi
                 </label>
-                <input
-                  id="study-target"
-                  type="date"
-                  value={targetDate}
-                  onChange={(event) => setTargetDate(event.target.value)}
+                <select
+                  id="study-seksi"
+                  value={seksi}
+                  onChange={(event) => setSeksi(event.target.value)}
                   className={`mt-1 ${inputClass}`}
-                />
+                >
+                  <option value="">Tanpa seksi</option>
+                  {SEKSI_OPTIONS.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
               </div>
+            </div>
+            <div>
+              <label htmlFor="study-target" className="block text-[12px] text-muted">
+                Tanggal target (opsional)
+              </label>
+              <input
+                id="study-target"
+                type="date"
+                value={targetDate}
+                onChange={(event) => setTargetDate(event.target.value)}
+                className={`mt-1 ${inputClass}`}
+              />
             </div>
             <div>
               <label htmlFor="study-goal" className="block text-[12px] text-muted">
@@ -364,6 +404,7 @@ export function StudyStudio() {
         {selected ? (
           <TopicDetail
             topic={selected}
+            defaultTab={openTab}
             notes={notes}
             focus={focus}
             busy={busy}
@@ -474,6 +515,54 @@ export function StudyStudio() {
           />
         ) : (
           <>
+            <TryoutPanel />
+
+            {due.length > 0 && (
+              <section className="mt-4 rounded-lg border border-primary/40 bg-primary/5 p-3">
+                <h2 className="flex items-center gap-1.5 text-[13px] font-medium uppercase tracking-wide text-primary">
+                  <CalendarCheck size={14} aria-hidden /> Hari ini ·{" "}
+                  {due.length} jatuh tempo
+                </h2>
+                <ul className="mt-2 space-y-1.5">
+                  {due.map((topic) => {
+                    const wrong = topic.wrong_questions.length;
+                    return (
+                      <li key={topic.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedId(topic.id);
+                            setOpenTab("kuis");
+                            setNotice(null);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-muted"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-[13px] font-medium">
+                              {topic.title}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] text-muted">
+                              {[
+                                topic.subject,
+                                wrong > 0 ? `${wrong} soal salah` : "review",
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-[12px] font-medium text-primary">
+                            Mulai review
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
+            <StudyAnalytics topics={topics} />
+
             <div className="mt-4 flex items-center gap-2">
               <h2 className="text-[13px] font-medium uppercase tracking-wide text-muted">
                 Aktif
@@ -502,6 +591,7 @@ export function StudyStudio() {
                 topics={active}
                 onOpen={(topic) => {
                   setSelectedId(topic.id);
+                  setOpenTab("materi");
                   setNotice(null);
                 }}
               />
@@ -516,6 +606,7 @@ export function StudyStudio() {
                   topics={other}
                   onOpen={(topic) => {
                     setSelectedId(topic.id);
+                    setOpenTab("materi");
                     setNotice(null);
                   }}
                 />
@@ -535,52 +626,92 @@ function TopicList({
   topics: StudyTopic[];
   onOpen: (topic: StudyTopic) => void;
 }) {
+  // Folder = structured Seksi (fallback: legacy subject); blanks go last.
+  const folders = useMemo(() => {
+    const map = new Map<string, StudyTopic[]>();
+    for (const topic of topics) {
+      const name = (topic.seksi || topic.subject).trim() || "Tanpa seksi";
+      const bucket = map.get(name);
+      if (bucket) bucket.push(topic);
+      else map.set(name, [topic]);
+    }
+    return [...map.entries()].sort(([a], [b]) =>
+      a === "Tanpa seksi"
+        ? 1
+        : b === "Tanpa seksi"
+          ? -1
+          : a.localeCompare(b, "id"),
+    );
+  }, [topics]);
+
   return (
-    <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      {topics.map((topic) => (
-        <button
-          key={topic.id}
-          type="button"
-          onClick={() => onOpen(topic)}
-          className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 text-left transition-colors duration-150 hover:bg-surface-muted"
-        >
-          <span className="flex items-start gap-2">
-            <BookOpen size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-medium">
-                {topic.title}
-              </span>
-              <span className="mt-0.5 block truncate text-[12px] text-muted">
-                {[topic.subject, statusLabel(topic.status)]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
+    <div className="mt-2 space-y-3">
+      {folders.map(([name, items]) => {
+        const avg = Math.round(
+          items.reduce((sum, topic) => sum + topic.progress, 0) / items.length,
+        );
+        return (
+        <details key={name} open className="group rounded-lg border border-border">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[13px] font-medium text-foreground transition-colors duration-150 hover:bg-surface-muted [&::-webkit-details-marker]:hidden">
+            <Folder size={15} className="shrink-0 text-muted" aria-hidden />
+            <span className="truncate">{name}</span>
+            <span className="shrink-0 rounded-full bg-surface-muted px-1.5 text-[11px] text-muted">
+              {items.length} · {avg}%
             </span>
-          </span>
-          {topic.goal && (
-            <span className="line-clamp-2 text-[12px] text-muted">
-              {topic.goal}
-            </span>
-          )}
-          <span className="mt-auto flex items-center gap-2">
-            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-muted">
-              <span
-                className="block h-full bg-primary"
-                style={{ width: `${topic.progress}%` }}
-              />
-            </span>
-            <span className="shrink-0 text-[11px] text-muted">
-              {topic.progress}%
-            </span>
-          </span>
-        </button>
-      ))}
+            <ChevronDown
+              size={15}
+              className="ml-auto shrink-0 text-muted transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <div className="grid gap-3 p-3 pt-1 sm:grid-cols-2 xl:grid-cols-3">
+            {items.map((topic) => (
+              <button
+                key={topic.id}
+                type="button"
+                onClick={() => onOpen(topic)}
+                className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 text-left transition-colors duration-150 hover:bg-surface-muted"
+              >
+                <span className="flex items-start gap-2">
+                  <BookOpen size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-medium">
+                      {topic.title}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[12px] text-muted">
+                      {statusLabel(topic.status)}
+                    </span>
+                  </span>
+                </span>
+                {topic.goal && (
+                  <span className="line-clamp-2 text-[12px] text-muted">
+                    {topic.goal}
+                  </span>
+                )}
+                <span className="mt-auto flex items-center gap-2">
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-muted">
+                    <span
+                      className="block h-full bg-primary"
+                      style={{ width: `${topic.progress}%` }}
+                    />
+                  </span>
+                  <span className="shrink-0 text-[11px] text-muted">
+                    {topic.progress}%
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </details>
+        );
+      })}
     </div>
   );
 }
 
 function TopicDetail({
   topic,
+  defaultTab,
   notes,
   focus,
   busy,
@@ -607,6 +738,7 @@ function TopicDetail({
   onDelete,
 }: {
   topic: StudyTopic;
+  defaultTab: "materi" | "kuis" | "rencana";
   notes: string;
   focus: string;
   busy: string | null;
@@ -617,7 +749,12 @@ function TopicDetail({
   onAnswer: (index: number, option: number) => void;
   onBack: () => void;
   onSaveNotes: () => void;
-  onEditInfo: (patch: { title: string; subject: string; goal: string }) => void;
+  onEditInfo: (patch: {
+    title: string;
+    seksi: string;
+    exam: string;
+    goal: string;
+  }) => void;
   onProgress: (progress: number) => void;
   onStatus: (status: StudyStatus) => void;
   onTarget: (value: string) => void;
@@ -633,12 +770,13 @@ function TopicDetail({
   onDelete: () => void;
 }) {
   const currentDay = todayIndex(topic);
-  const [tab, setTab] = useState<"materi" | "kuis" | "rencana">("materi");
+  const [tab, setTab] = useState<"materi" | "kuis" | "rencana">(defaultTab);
   const [quizCount, setQuizCount] = useState(5);
   const [quizLevel, setQuizLevel] = useState<StudyQuizLevel>("campuran");
   const [current, setCurrent] = useState(0);
   const [shortOpen, setShortOpen] = useState<Set<number>>(new Set());
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const [focusWrong, setFocusWrong] = useState(false);
   const materialRef = useRef<HTMLDivElement>(null);
   const outline = useMemo(
     () => buildOutline(topic.material),
@@ -651,14 +789,18 @@ function TopicDetail({
   }
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState(topic.title);
-  const [editSubject, setEditSubject] = useState(topic.subject);
+  const [editExam, setEditExam] = useState(topic.exam);
+  const [editSeksi, setEditSeksi] = useState(topic.seksi);
   const [editGoal, setEditGoal] = useState(topic.goal);
 
   useEffect(() => {
     setEditTitle(topic.title);
-    setEditSubject(topic.subject);
+    setEditExam(topic.exam);
+    setEditSeksi(topic.seksi);
     setEditGoal(topic.goal);
     setEditOpen(false);
+    setTab(defaultTab);
+    setFocusWrong(false);
     setCurrent(0);
     setShortOpen(new Set());
   }, [topic.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -674,7 +816,8 @@ function TopicDetail({
     if (!nextTitle) return;
     onEditInfo({
       title: nextTitle,
-      subject: editSubject.trim(),
+      seksi: editSeksi.trim(),
+      exam: editExam.trim(),
       goal: editGoal.trim(),
     });
     setEditOpen(false);
@@ -684,6 +827,23 @@ function TopicDetail({
   const answeredCount = answers.filter(
     (value, index) => index < total && value !== undefined,
   ).length;
+  const wrongIndices = useMemo(
+    () =>
+      [...new Set(topic.wrong_questions.map((item) => item.index))]
+        .filter((index) => index >= 0 && index < total)
+        .sort((a, b) => a - b),
+    [topic.wrong_questions, total],
+  );
+  const visibleIndices =
+    focusWrong && wrongIndices.length > 0
+      ? wrongIndices
+      : topic.quiz.map((_, index) => index);
+  const navPos = visibleIndices.indexOf(current);
+  const prevIndex = navPos > 0 ? visibleIndices[navPos - 1] : null;
+  const nextIndex =
+    navPos >= 0 && navPos < visibleIndices.length - 1
+      ? visibleIndices[navPos + 1]
+      : null;
   const activeQuestion = topic.quiz[current];
   const activeResult = grade?.results[current];
 
@@ -702,7 +862,7 @@ function TopicDetail({
           <div className="min-w-0">
             <h2 className="text-[18px] font-semibold">{topic.title}</h2>
             <p className="mt-0.5 text-[12px] text-muted">
-              {[topic.subject, statusLabel(topic.status)]
+              {[topic.exam, topic.seksi || topic.subject, statusLabel(topic.status)]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
@@ -743,28 +903,46 @@ function TopicDetail({
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <div>
-                <label htmlFor="study-edit-subject" className="block text-[12px] text-muted">
-                  Kategori
+                <label htmlFor="study-edit-exam" className="block text-[12px] text-muted">
+                  Ujian
                 </label>
                 <input
-                  id="study-edit-subject"
-                  value={editSubject}
-                  onChange={(event) => setEditSubject(event.target.value)}
+                  id="study-edit-exam"
+                  value={editExam}
+                  onChange={(event) => setEditExam(event.target.value)}
                   className={`mt-1 ${inputClass}`}
                 />
               </div>
               <div>
-                <label htmlFor="study-edit-goal" className="block text-[12px] text-muted">
-                  Target belajar
+                <label htmlFor="study-edit-seksi" className="block text-[12px] text-muted">
+                  Seksi
                 </label>
-                <textarea
-                  id="study-edit-goal"
-                  value={editGoal}
-                  onChange={(event) => setEditGoal(event.target.value)}
-                  rows={1}
+                <select
+                  id="study-edit-seksi"
+                  value={editSeksi}
+                  onChange={(event) => setEditSeksi(event.target.value)}
                   className={`mt-1 ${inputClass}`}
-                />
+                >
+                  <option value="">Tanpa seksi</option>
+                  {SEKSI_OPTIONS.map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
               </div>
+            </div>
+            <div>
+              <label htmlFor="study-edit-goal" className="block text-[12px] text-muted">
+                Target belajar
+              </label>
+              <textarea
+                id="study-edit-goal"
+                value={editGoal}
+                onChange={(event) => setEditGoal(event.target.value)}
+                rows={1}
+                className={`mt-1 ${inputClass}`}
+              />
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -1092,6 +1270,25 @@ function TopicDetail({
                           ? "Penjelasan lengkap siap"
                           : "Penjelasan Lengkap"}
                     </button>
+                    {wrongIndices.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !focusWrong;
+                          setFocusWrong(next);
+                          if (next) setCurrent(wrongIndices[0]);
+                        }}
+                        aria-pressed={focusWrong}
+                        className={`${chipClass} gap-1 ${
+                          focusWrong ? "border-foreground/40 text-foreground" : ""
+                        }`}
+                      >
+                        <RefreshCw size={12} aria-hidden />
+                        {focusWrong
+                          ? "Semua soal"
+                          : `Ulangi ${wrongIndices.length} salah`}
+                      </button>
+                    )}
                   </>
                 )}
                 <button
@@ -1187,7 +1384,7 @@ function TopicDetail({
                     </span>
                   </div>
                   <div className="mt-2 grid grid-cols-6 gap-1.5 lg:grid-cols-5">
-                    {topic.quiz.map((_, index) => {
+                    {visibleIndices.map((index) => {
                       const result = grade?.results[index];
                       const answered = answers[index] !== undefined;
                       let tone =
@@ -1332,18 +1529,20 @@ function TopicDetail({
                   <div className="mt-4 flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      disabled={current === 0}
-                      onClick={() => setCurrent((value) => Math.max(0, value - 1))}
+                      disabled={prevIndex === null}
+                      onClick={() => {
+                        if (prevIndex !== null) setCurrent(prevIndex);
+                      }}
                       className={chipClass}
                     >
                       <ArrowLeft size={12} aria-hidden /> Sebelumnya
                     </button>
                     <button
                       type="button"
-                      disabled={current >= total - 1}
-                      onClick={() =>
-                        setCurrent((value) => Math.min(total - 1, value + 1))
-                      }
+                      disabled={nextIndex === null}
+                      onClick={() => {
+                        if (nextIndex !== null) setCurrent(nextIndex);
+                      }}
                       className={chipClass}
                     >
                       Berikutnya <ArrowRight size={12} aria-hidden />

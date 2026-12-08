@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import io
+import asyncio
 from typing import Any
 
 from fastapi import (
@@ -30,6 +30,7 @@ from app.schemas import (
     TokenUsageOut,
 )
 from app.services.feature_persona import load_feature_persona
+from app.services.file_text import extract_text
 from app.services.job_service import JobCoach
 from app.services.llm_router import resolve_active_llm
 from app.services.crawl_provider import crawl, resolve_user_provider
@@ -150,21 +151,8 @@ def _safe_filename(name: str | None) -> str:
 def _extract_cv_text(filename: str, mime_type: str, data: bytes) -> str:
     lower = filename.lower()
     if lower.endswith(".pdf") or mime_type == "application/pdf":
-        try:
-            from pypdf import PdfReader
-        except ImportError as exc:  # pragma: no cover - dependency guard
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST,
-                detail="Dukungan PDF belum terpasang di server.",
-            ) from exc
-        try:
-            reader = PdfReader(io.BytesIO(data))
-            pages = [(page.extract_text() or "") for page in reader.pages]
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, detail=f"Gagal membaca PDF: {exc}"
-            ) from exc
-        return "\n".join(pages).strip()
+        # Reuse the shared extractor so scanned CVs get OCR too.
+        return extract_text(filename, mime_type, data)
 
     for encoding in ("utf-8-sig", "utf-8", "utf-16", "latin-1"):
         try:
@@ -368,7 +356,9 @@ async def upload_cv(
             status.HTTP_400_BAD_REQUEST,
             detail="Format CV harus TXT, MD, atau PDF.",
         )
-    text = _extract_cv_text(filename, file.content_type or "", data)
+    text = await asyncio.to_thread(
+        _extract_cv_text, filename, file.content_type or "", data
+    )
     if not text.strip():
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,

@@ -113,6 +113,12 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 10 * 1024 * 1024
     max_document_chars: int = 12000
 
+    # OCR for scanned/image-only PDFs (offline; RapidOCR + pypdfium2, no system
+    # binary needed). Applied only when a PDF has no usable text layer.
+    ocr_enabled: bool = True
+    ocr_max_pages: int = 20
+    ocr_render_scale: float = 2.0
+
     # Web research (Riset Web): crawl pages into a conversation's context.
     research_max_chars: int = 12000
     research_max_sources: int = 5

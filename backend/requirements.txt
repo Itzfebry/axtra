@@ -9,3 +9,6 @@ tenacity==9.0.0
 pypdf==5.1.0
 cryptography==50.0.2
 pywebpush==2.5.0
+# Offline OCR for scanned PDFs (pip-only; no system binary such as Tesseract).
+pypdfium2==5.15.2
+rapidocr-onnxruntime==1.4.4
